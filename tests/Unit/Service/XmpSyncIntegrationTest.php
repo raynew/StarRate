@@ -17,7 +17,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
 /**
- * „In Dateien schreiben“ mit echtem ExifService/SidecarService/XmpService gegen
+ * XmpSyncService (Basis von occ starrate:export-xmp) mit echtem ExifService/SidecarService/XmpService gegen
  * echte Sidecar-Inhalte — die Stellen, an denen Patch und Backfill sitzen.
  */
 class XmpSyncIntegrationTest extends TestCase
@@ -113,7 +113,7 @@ XMP;
 
     public function testUnselectedPickIsNotBackfilledFromDb(): void
     {
-        // Sidecar ohne Pick; DB hat Pick — Markierungen abgewählt → kein xmpDM:pick
+        // Sidecar ohne Pick; DB hat Pick — 'pick' nicht in $fields → kein xmpDM:pick
         $this->db = ['rating' => 3, 'color' => 'Red', 'pick' => 'pick'];
         $files = ['DSC_2195.xmp' => self::sidecar('')];
         $raw   = $this->raw($files);

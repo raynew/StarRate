@@ -8,8 +8,9 @@ use OCP\Files\File;
 use Psr\Log\LoggerInterface;
 
 /**
- * „In Dateien schreiben“: vergleicht die StarRate-Bewertung (DB) mit dem XMP der
- * Datei (JPEG eingebettet / RAW-Sidecar) und schreibt StarRate-Werte zurück.
+ * Grundlage von `occ starrate:export-xmp`: vergleicht die StarRate-Bewertung (DB)
+ * mit dem XMP der Datei (JPEG eingebettet / RAW-Sidecar) und schreibt StarRate-Werte
+ * zurück.
  *
  * Wozu: Lightroom mit „Änderungen automatisch in XMP speichern“ überschreibt
  * Sidecars mit seinem Katalogstand. Hat der Katalog die StarRate-Bewertungen
@@ -34,12 +35,14 @@ class XmpSyncService
     public const KIND_DIFFERENT = 'different';
     public const KIND_EXTRA     = 'extra';
 
-    public const RESULT_WRITTEN   = 'written';
-    public const RESULT_UNCHANGED = 'unchanged';
-    public const RESULT_NO_STORE  = 'no_store';
-    public const RESULT_FAILED    = 'failed';
+    public const RESULT_OK         = 'ok';
+    public const RESULT_UNREADABLE = 'unreadable';
+    public const RESULT_WRITTEN    = 'written';
+    public const RESULT_UNCHANGED  = 'unchanged';
+    public const RESULT_NO_STORE   = 'no_store';
+    public const RESULT_FAILED     = 'failed';
     /** Datei enthält Werte, die StarRate nicht lesen kann → nie anfassen */
-    public const RESULT_SKIPPED   = 'skipped';
+    public const RESULT_SKIPPED    = 'skipped';
 
     public function __construct(
         private readonly XmpStoreResolver $xmpStores,
@@ -116,22 +119,23 @@ class XmpSyncService
             [$xmp, $unknown] = $this->inspect($store, $file);
         } catch (\Exception $e) {
             $this->logger->info("StarRate xmp-sync: cannot read XMP of {$file->getId()}: " . $e->getMessage());
-            return ['status' => 'unreadable', 'diffs' => []];
+            return ['status' => self::RESULT_UNREADABLE, 'diffs' => []];
         }
         if ($unknown !== []) {
             return ['status' => self::RESULT_SKIPPED, 'diffs' => [], 'unreadable' => $unknown];
         }
-        return ['status' => 'ok', 'diffs' => self::diff($db, $xmp)];
+        return ['status' => self::RESULT_OK, 'diffs' => self::diff($db, $xmp)];
     }
 
     /**
      * Schreibt die StarRate-Werte der gewählten Felder in die Datei — nur fehlende,
      * mit $overwrite auch abweichende. Der Vergleich wird hier neu gemacht (nicht
-     * dem Client geglaubt), damit nie mehr geschrieben wird als die Vorschau zeigt.
+     * einem früheren compare() geglaubt), damit nie mehr geschrieben wird als ein
+     * --dry-run anzeigt.
      *
      * Alle drei Felder werden explizit übergeben (nicht gewählte mit dem aktuellen
      * Datei-Wert), sonst füllt SidecarService::writeMetadata fehlende Felder aus der
-     * DB auf — z.B. einen Pick, obwohl Markierungen abgewählt waren. Beim JPEG trägt
+     * DB auf — z.B. einen Pick, obwohl 'pick' nicht in $fields steht. Beim JPEG trägt
      * das auch ein reines EXIF-Rating ins XMP, statt es mit xmp:Rating="0" zu verdecken.
      *
      * @param array{rating: int, color: string|null, pick: string} $db
@@ -152,14 +156,18 @@ class XmpSyncService
             if ($toWrite === []) {
                 return self::RESULT_UNCHANGED;
             }
-            $rating = in_array('rating', $toWrite, true) ? $db['rating'] : $xmp['rating'];
-            $color  = in_array('color', $toWrite, true)  ? $db['color']  : $xmp['label'];
-            $pick   = in_array('pick', $toWrite, true)   ? $db['pick']   : $xmp['pick'];
+            // Nicht gewählte Felder: JPEG-Writer bekommt null (= unverändert, er parst das
+            // ganze XMP selbst — der Header-Read oben sieht nur die ersten 256 KB).
+            // Sidecars brauchen den Dateiwert, sonst füllt missingFields() aus der DB auf.
+            $keep   = $store instanceof SidecarService;
+            $rating = in_array('rating', $toWrite, true) ? $db['rating'] : ($keep ? $xmp['rating'] : null);
+            $color  = in_array('color', $toWrite, true)  ? ($db['color'] ?? '') : ($keep ? ($xmp['label'] ?? '') : null);
+            $pick   = in_array('pick', $toWrite, true)   ? $db['pick']   : ($keep ? $xmp['pick'] : null);
 
             $store->writeMetadata(
                 $file,
                 $rating,
-                $color ?? '',
+                $color,
                 $pick,
                 $settings['xmp_label_language'] ?? XmpService::LABEL_LANG_EN,
             );
