@@ -138,7 +138,7 @@ XMP;
      * z.B. xmp:Rating="-1" (alter Lightroom-Reject), ein eigenes Label-Set
      * („To Print“) oder ein unbekannter xmpDM:pick-Wert. parseXmpContent() liefert
      * dafür „leer“; beim Patchen würden sie gelöscht. Wer nicht löschen darf
-     * (z.B. „In Dateien schreiben“), muss solche Dateien auslassen.
+     * (z.B. occ starrate:export-xmp), muss solche Dateien auslassen.
      *
      * @return list<'rating'|'color'|'pick'>
      */
@@ -153,27 +153,32 @@ XMP;
         foreach (['/(?:xmp|xap):Rating\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<(?:xmp|xap):Rating>([^<]*)<\//'] as $re) {
             if (preg_match_all($re, $xmp, $m)) {
                 foreach ($m[1] as $v) {
-                    if (!preg_match('/^\s*[0-5]\s*$/', $v)) { $out[] = 'rating'; break 2; }
+                    if (!preg_match('/^[0-5]$/', $v)) { $out[] = 'rating'; break 2; }
                 }
             }
         }
 
-        if ($parsed['label'] === null) {
-            $labelRes = [
-                '/(?:xmp|xap):Label\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<(?:xmp|xap):Label>([^<]*)<\//',
-                '/photoshop:LabelColor\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<photoshop:LabelColor>([^<]*)<\//',
-                '/digiKam:ColorLabel\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<digiKam:ColorLabel>([^<]*)<\//',
-            ];
-            foreach ($labelRes as $re) {
-                if (preg_match($re, $xmp, $m) && trim($m[1]) !== '' && trim($m[1]) !== '0') {
-                    $out[] = 'color';
-                    break;
-                }
+        // Label: alles unlesbar, wenn parseXmpContent() nichts erkannt hat; sonst trotzdem
+        // jeden xmp:Label/photoshop:LabelColor-Wert prüfen — ein eigenes Label wie
+        // „To Print" neben einer bekannten Farbe würde beim Schreiben sonst überschrieben.
+        $labelRes = [
+            '/(?:xmp|xap):Label\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<(?:xmp|xap):Label>([^<]*)<\//',
+            '/photoshop:LabelColor\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<photoshop:LabelColor>([^<]*)<\//',
+            '/digiKam:ColorLabel\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<digiKam:ColorLabel>([^<]*)<\//',
+        ];
+        foreach ($labelRes as $re) {
+            if (!preg_match($re, $xmp, $m) || trim($m[1]) === '' || trim($m[1]) === '0') {
+                continue;
+            }
+            if ($parsed['label'] === null
+                || (!str_contains($re, 'digiKam') && $this->resolveLabel(trim($m[1])) === null)) {
+                $out[] = 'color';
+                break;
             }
         }
 
         foreach (['/xmpDM:pick\s*=\s*[\'"]([^\'"]*)[\'"]/', '/<xmpDM:pick>([^<]*)<\//'] as $re) {
-            if (preg_match($re, $xmp, $m) && !preg_match('/^\s*(-1|0|1)\s*$/', $m[1])) {
+            if (preg_match($re, $xmp, $m) && !preg_match('/^(-1|0|1)$/', $m[1])) {
                 $out[] = 'pick';
                 break;
             }

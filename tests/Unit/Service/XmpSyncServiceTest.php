@@ -96,6 +96,21 @@ class XmpSyncServiceTest extends TestCase
         $this->assertSame('written', $r);
     }
 
+    public function testApplyLeavesUnselectedJpegFieldsToTheWriter(): void
+    {
+        // JPEG: nicht gewählte Felder als null (= unverändert), der Writer liest das volle XMP
+        $jpeg = $this->createMock(File::class);
+        $jpeg->method('getMimeType')->willReturn('image/jpeg');
+        $jpeg->method('getId')->willReturn(43);
+        $this->exif->method('readMetadata')->willReturn(self::xmp(0, null, 'none'));
+        $this->exif->method('readXmpPacket')->willReturn('');
+        $this->exif->expects($this->once())->method('writeMetadata')
+            ->with($jpeg, 4, null, null, 'en');
+
+        $r = $this->sync->apply($jpeg, self::db(4, 'Blue', 'pick'), self::SETTINGS, ['rating'], false);
+        $this->assertSame('written', $r);
+    }
+
     public function testApplyLeavesDifferentValueWithoutOverwrite(): void
     {
         // DSC_2183: StarRate Yellow, in Lightroom auf Green gesetzt → ohne Overwrite unangetastet
