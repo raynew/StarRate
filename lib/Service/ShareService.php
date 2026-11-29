@@ -61,6 +61,7 @@ class ShareService
         private readonly UserSettings    $userSettings,
         private readonly XmpStoreResolver $xmpStores,
         private readonly NameSorter      $nameSorter,
+        private readonly GuestActivityNotifier $guestActivity,
     ) {}
 
     // ─── Share erstellen / verwalten ─────────────────────────────────────────
@@ -553,6 +554,11 @@ class ShareService
         ];
 
         $this->appendToLog($ownerId, $token, $entry);
+
+        // Für die Sammelmeldung an den Owner („Jane hat 50 Bilder bewertet")
+        if (!empty($metadata)) {
+            $this->guestActivity->recordRating($share, $fileId, $guestName);
+        }
 
         $parts = [];
         if ($rating !== null)  $parts[] = "Rating {$rating}";
