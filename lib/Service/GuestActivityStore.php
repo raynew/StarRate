@@ -84,6 +84,29 @@ class GuestActivityStore
     }
 
     /**
+     * Datei-IDs der offenen Zeilen eines Gasts bis einschließlich $lastAt.
+     *
+     * @return int[]
+     */
+    public function fileIds(string $token, string $guest, int $lastAt): array
+    {
+        $qb = $this->db->getQueryBuilder();
+        $qb->select('file_id')
+            ->from(self::TABLE)
+            ->where($qb->expr()->eq('token', $qb->createNamedParameter($token)))
+            ->andWhere($qb->expr()->eq('guest_name', $qb->createNamedParameter($guest)))
+            ->andWhere($qb->expr()->lte('last_at', $qb->createNamedParameter($lastAt, IQueryBuilder::PARAM_INT)));
+
+        $result = $qb->executeQuery();
+        $ids = [];
+        while (($row = $result->fetch()) !== false) {
+            $ids[] = (int) $row['file_id'];
+        }
+        $result->closeCursor();
+        return $ids;
+    }
+
+    /**
      * Gemeldete Zeilen löschen. Nur bis $lastAt, damit Bewertungen, die während
      * des Job-Laufs dazukamen, für die nächste Meldung erhalten bleiben.
      */

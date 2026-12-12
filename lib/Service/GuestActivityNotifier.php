@@ -31,6 +31,7 @@ class GuestActivityNotifier
 
     public function __construct(
         private readonly GuestActivityStore   $store,
+        private readonly GuestStatsService    $stats,
         private readonly IJobList             $jobList,
         private readonly UserSettings         $userSettings,
         private readonly INotificationManager $notificationManager,
@@ -81,7 +82,8 @@ class GuestActivityNotifier
         }
 
         if ($share !== null && $this->isEnabled($summary['owner_id'])) {
-            $this->notify($summary['owner_id'], $share, $guest, $summary['count'], $summary['last_at']);
+            $stats = $this->buildStats($summary['owner_id'], $token, $guest, $summary['last_at']);
+            $this->notify($summary['owner_id'], $share, $guest, $summary['count'], $summary['last_at'], $stats);
         }
 
         $this->store->deleteUpTo($token, $guest, $summary['last_at']);
@@ -114,7 +116,21 @@ class GuestActivityNotifier
         return $name === '' ? GuestActivityStore::UNKNOWN_GUEST : $name;
     }
 
-    private function notify(string $ownerId, array $share, string $guest, int $count, int $lastAt): void
+    /**
+     * Kurze EXIF-Statistik der bewerteten Bilder. Fehler nur loggen: die Meldung
+     * geht auch ohne Statistik raus.
+     */
+    private function buildStats(string $ownerId, string $token, string $guest, int $lastAt): ?array
+    {
+        try {
+            return $this->stats->summarise($ownerId, $this->store->fileIds($token, $guest, $lastAt));
+        } catch (\Throwable $e) {
+            $this->logger->warning('StarRate GuestActivityNotifier: could not build guest stats – ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    private function notify(string $ownerId, array $share, string $guest, int $count, int $lastAt, ?array $stats = null): void
     {
         $path   = (string) ($share['nc_path'] ?? '');
         $folder = $path === '' ? '/' : basename($path);
@@ -130,6 +146,7 @@ class GuestActivityNotifier
                 'count'  => $count,
                 'folder' => $folder,
                 'path'   => $path,
+                'stats'  => $stats,
             ]);
         $this->notificationManager->notify($n);
     }

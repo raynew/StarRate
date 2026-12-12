@@ -7,6 +7,7 @@ namespace OCA\StarRate\Tests\Unit\Service;
 use OCA\StarRate\BackgroundJob\GuestActivityNotifyJob;
 use OCA\StarRate\Service\GuestActivityNotifier;
 use OCA\StarRate\Service\GuestActivityStore;
+use OCA\StarRate\Service\GuestStatsService;
 use OCA\StarRate\Settings\UserSettings;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -37,6 +38,9 @@ class GuestActivityNotifierTest extends TestCase
     private bool $enabled = true;
     private ?array $share = self::SHARE;
     private bool $storeFails = false;
+    private bool $statsFail = false;
+    /** @var array<int,array{0:string,1:int[]}> calls to GuestStatsService::summarise */
+    private array $statsCalls = [];
     /** @var array<int,array> */
     private array $sent = [];
 
@@ -70,6 +74,25 @@ class GuestActivityNotifierTest extends TestCase
                     unset($this->rows[$key]);
                 }
             }
+        });
+
+        $store->method('fileIds')->willReturnCallback(function (string $token, string $guest, int $lastAt): array {
+            $ids = [];
+            foreach ($this->rowsOf($token, $guest) as $key => [, $at]) {
+                if ($at <= $lastAt) {
+                    $ids[] = (int) substr($key, strrpos($key, '|') + 1);
+                }
+            }
+            return $ids;
+        });
+
+        $stats = $this->createMock(GuestStatsService::class);
+        $stats->method('summarise')->willReturnCallback(function (string $owner, array $ids): ?array {
+            if ($this->statsFail) {
+                throw new \RuntimeException('broken file');
+            }
+            $this->statsCalls[] = [$owner, $ids];
+            return ['n' => count($ids)];
         });
 
         $jobList = $this->createMock(IJobList::class);
@@ -111,7 +134,7 @@ class GuestActivityNotifierTest extends TestCase
         });
 
         $this->notifier = new GuestActivityNotifier(
-            $store, $jobList, $settings, $manager, $time, $this->createMock(LoggerInterface::class)
+            $store, $stats, $jobList, $settings, $manager, $time, $this->createMock(LoggerInterface::class)
         );
     }
 
@@ -251,5 +274,29 @@ class GuestActivityNotifierTest extends TestCase
         $this->rate(1, self::T0);  // must not throw
 
         $this->assertSame([], $this->jobs);
+    }
+
+    public function testStatsCoverTheReportedPictures(): void
+    {
+        $this->rate(11, self::T0 + 1);
+        $this->rate(12, self::T0 + 2);
+        $this->rate(13, self::T0 + 3);
+
+        $this->runDueJobs(self::T0 + 3 + GuestActivityNotifier::QUIET_SECONDS);
+
+        $this->assertSame([[self::OWNER, [11, 12, 13]]], $this->statsCalls);
+        $this->assertSame(['n' => 3], $this->sent[0]['stats']);
+    }
+
+    public function testStatsErrorsDoNotBlockTheNotification(): void
+    {
+        $this->statsFail = true;
+        $this->rate(1, self::T0 + 1);
+
+        $this->runDueJobs(self::T0 + 1 + GuestActivityNotifier::QUIET_SECONDS);
+
+        $this->assertCount(1, $this->sent);
+        $this->assertNull($this->sent[0]['stats']);
+        $this->assertSame([], $this->rows);
     }
 }
