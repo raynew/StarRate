@@ -83,4 +83,61 @@ class NotifierTest extends TestCase
         $this->expectException(UnknownNotificationException::class);
         $this->notifier->prepare($this->notification([], 'files'), 'de');
     }
+
+    public function testStatsAreAddedToTheMessage(): void
+    {
+        $this->notifier->prepare(
+            $this->notification(['guest' => 'Jane', 'count' => 12, 'folder' => 'F', 'path' => '/F', 'stats' => [
+                'n'           => 12,
+                'hours'       => ['from' => 17, 'to' => 20, 'hits' => 9, 'total' => 12],
+                'focal'       => ['min' => 24, 'max' => 35, 'hits' => 9, 'total' => 12],
+                'camera'      => ['value' => 'Fujifilm X-T5', 'hits' => 8, 'total' => 12],
+                'lens'        => ['value' => 'XF16-55mmF2.8', 'hits' => 8, 'total' => 12],
+                'aperture'    => 2.8,
+                'shutter'     => '1/250',
+                'iso'         => 400,
+                'orientation' => ['value' => 'landscape', 'hits' => 10, 'total' => 12],
+            ]]),
+            'de'
+        );
+
+        $this->assertSame(
+            "Zeit, die Metadaten zu synchronisieren.\n\n"
+            . "Aus 12 Favoriten mit Kameradaten:\n"
+            . "Meist zwischen 17:00 und 20:00 Uhr aufgenommen (75%).\n"
+            . "Lieblingsbrennweite: 24-35 mm (75%).\n"
+            . "Lieblingskamera: Fujifilm X-T5 (67%).\n"
+            . "Lieblingsobjektiv: XF16-55mmF2.8 (67%).\n"
+            . "Typische Einstellungen: f/2.8, 1/250 s, ISO 400.\n"
+            . "Meist Querformat (83%).",
+            $this->parsed['message']
+        );
+    }
+
+    public function testSingleFocalLengthAndPartialStats(): void
+    {
+        $this->notifier->prepare(
+            $this->notification(['guest' => 'Jane', 'count' => 3, 'folder' => 'F', 'path' => '/F', 'stats' => [
+                'n'        => 3,
+                'focal'    => ['min' => 50, 'max' => 50, 'hits' => 3, 'total' => 3],
+                'aperture' => 8.0,
+            ]]),
+            'de'
+        );
+
+        $this->assertSame(
+            "Zeit, die Metadaten zu synchronisieren.\n\nAus 3 Favoriten mit Kameradaten:\n"
+            . "Lieblingsbrennweite: 50 mm (100%).\nTypische Einstellungen: f/8.",
+            $this->parsed['message']
+        );
+    }
+
+    public function testWithoutStatsTheMessageIsUnchanged(): void
+    {
+        $this->notifier->prepare(
+            $this->notification(['guest' => 'Jane', 'count' => 3, 'folder' => 'F', 'path' => '/F', 'stats' => null]),
+            'de'
+        );
+        $this->assertSame('Zeit, die Metadaten zu synchronisieren.', $this->parsed['message']);
+    }
 }
